@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parse, Meter, csv, json } from "./dist/midi.js";
-import { chartWindow } from "./dist/chart.js";
+import { chartWindow, changeLabels } from "./dist/chart.js";
 
 test("note messages retain release velocity and original bytes", () => {
   const on = parse([0x92, 60, 95]);
@@ -123,4 +123,20 @@ test("rate bars use only valid calculations and scale symmetrically to visible v
   const recent = chartWindow(rates, 3, true);
   assert.deepEqual([recent.bottom, recent.top], [-500, 500]);
   assert.deepEqual(chartWindow([], 50, true).bars, []);
+});
+
+test("pedal labels describe consecutive reports without changing the measurement", () => {
+  const { cc } = setup();
+  assert.equal(changeLabels(cc(0, 100)), undefined);
+  const event = cc(20, 68);
+  assert.deepEqual(changeLabels(event), {
+    delta: "-32",
+    interval: "in 20 ms",
+    detail: "100 → 68 · -1,600 CC/s",
+  });
+  assert.equal(changeLabels(cc(20, 70)), undefined);
+  const increase = cc(23, 75);
+  assert.equal(changeLabels(increase).detail, "70 → 75 · +1,666.67 CC/s");
+  assert.equal(increase.velocity, 5000 / 3);
+  assert.equal(changeLabels(cc(23.125, 75)).interval, "in 0.125 ms");
 });

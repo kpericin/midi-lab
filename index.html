@@ -87,17 +87,22 @@
           </button>
         </h2>
         <div class="metrics">
-          <div><label>Last calculated</label><strong>—</strong></div>
+          <div>
+            <label>Last measured change</label>
+            <div class="change">
+              <strong>—</strong><span id="interval"></span>
+            </div>
+            <div class="unit" id="rate">CC units per second</div>
+          </div>
           <div class="stats">
-            <span>Max positive<b>—</b></span
-            ><span>Most negative<b>—</b></span>
+            <span>↑ Max increase<b>—</b>CC/s</span>
+            <span>↓ Max decrease<b>—</b>CC/s</span>
           </div>
         </div>
-        <div class="unit">CC units per second</div>
         <div class="plot"></div>
         <footer data-icon="info">
-          Resolution depends on the pedal’s position resolution and how often
-          your MIDI device reports changes.
+          Each bar compares two CC64 reports. The interval can include a pause.
+          Precision depends on position resolution and reporting frequency.
         </footer>
       </section>
       <section id="log">

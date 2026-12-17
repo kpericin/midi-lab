@@ -1,5 +1,5 @@
 import { Meter, csv, json, hex, type Entry } from "./midi.js";
-import { chart, get } from "./chart.js";
+import { chart, get, changeLabels, formatRate } from "./chart.js";
 
 const icons: Record<string, string> = {
   reset: "M3 11a9 9 0 1 1 2 7M3 4v7h7",
@@ -73,11 +73,16 @@ function measurement(id: string) {
       v === undefined || !Number.isFinite(v)
         ? "—"
         : rate
-          ? (v > 0 ? "+" : "") + String(+v.toPrecision(6))
+          ? formatRate(v)
           : String(v);
-    get("#" + id + " strong").textContent = fmt(
-      rate ? (e?.velocity ?? undefined) : e?.data2,
-    );
+    const reading = get("#" + id + " strong");
+    if (rate) {
+      const change = e && changeLabels(e);
+      reading.textContent = change?.delta ?? "—";
+      reading.classList.toggle("decreasing", (e?.delta ?? 0) < 0);
+      get("#interval").textContent = change?.interval ?? "";
+      get("#rate").textContent = change?.detail ?? "CC units per second";
+    } else reading.textContent = fmt(e?.data2);
     stats[0].textContent = fmt(rate ? max : min);
     stats[1].textContent = fmt(rate ? min : max);
     if (id === "notes") {

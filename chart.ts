@@ -2,6 +2,36 @@ import type { Entry } from "./midi.js";
 
 export const get = <T extends HTMLElement = HTMLElement>(s: string) =>
   document.querySelector<T>(s)!;
+const signed = new Intl.NumberFormat("en-US", {
+  signDisplay: "exceptZero",
+  maximumFractionDigits: 2,
+});
+const milliseconds = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 3,
+});
+export function formatRate(value: number) {
+  if (value !== 0 && Math.abs(value) < 0.01)
+    return (value > 0 ? "+" : "") + Number(value.toPrecision(2));
+  return signed.format(value);
+}
+
+export function changeLabels(e: Entry) {
+  if (e.velocity === null || e.delta === null || e.dtMs === null) return;
+  return {
+    delta: signed.format(e.delta),
+    interval:
+      "in " + (e.dtMs < 0.001 ? "<0.001" : milliseconds.format(e.dtMs)) + " ms",
+    detail:
+      e.data2 -
+      e.delta +
+      " → " +
+      e.data2 +
+      " · " +
+      formatRate(e.velocity) +
+      " CC/s",
+  };
+}
+
 export function chartWindow(
   events: readonly Entry[],
   count: number,
@@ -50,13 +80,12 @@ export function chart(id: string, events: readonly Entry[]) {
     tip.hidden = !near.length;
     if (!near.length) return;
     const { e, number } = near[index % near.length];
+    const change = rate ? changeLabels(e) : undefined;
     const detail = notes
       ? e.note + " (" + e.number + ") · Velocity " + e.data2
-      : "CC64 " +
-        e.data2 +
-        (rate
-          ? " · " + e.velocity + " CC/s\nΔ " + e.delta + " in " + e.dtMs + " ms"
-          : "");
+      : change
+        ? "CC64 " + change.detail + "\n" + change.delta + " " + change.interval
+        : "CC64 " + e.data2;
     tip.textContent =
       "#" +
       number +
@@ -125,8 +154,11 @@ export function chart(id: string, events: readonly Entry[]) {
     const muted = css.getPropertyValue("--muted"),
       grid = css.getPropertyValue("--grid");
     const accent = getComputedStyle(
-      box.parentElement!.querySelector("strong")!,
+      box.parentElement!.querySelector(rate ? ".stats span" : "strong")!,
     ).color;
+    const decrease = rate
+      ? getComputedStyle(get("#speed .stats span:last-child")).color
+      : accent;
     const count = Number(windowSize.value);
     const { bars, top, bottom } = chartWindow(events, count, rate);
     const ticks = rate ? [top, 0, -top] : [127, 96, 64, 32, 0];
@@ -159,7 +191,7 @@ export function chart(id: string, events: readonly Entry[]) {
     for (const { e, number, slot, value } of bars) {
       const x = left + (slot + 0.5) * step;
       points.push({ x, number, e });
-      c.fillStyle = accent;
+      c.fillStyle = value < 0 ? decrease : value === 0 ? muted : accent;
       // A tick centered on the baseline identifies an actual zero reading.
       if (value === 0)
         c.fillRect(x - step * 0.39, baseline - 1, step * 0.78, 2);

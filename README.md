@@ -14,7 +14,7 @@ MIDI Lab listens to one input at a time. It selects the first available input au
 
 Each chart numbers its own observations from 1. Choose the last 50 (default), 100, 250 or 500 observations independently. Bars are equally spaced with the newest on the right, even for simultaneous events or long gaps. A chart stays still until its next observation. Changing the count only changes the view. Session statistics, logged events and exports are unaffected.
 
-Note velocity and position use a fixed 0–127 scale. Calculated velocity uses a symmetric scale based on the largest absolute rate in view. Positive bars extend up and negative bars extend down. A tick on the baseline marks a reported or calculated zero. Hover for the observation number, elapsed timestamp, channel and reading. Click to cycle tightly spaced bars.
+Note velocity and position use a fixed 0–127 scale. Calculated velocity uses a symmetric scale based on the largest absolute rate in view. Purple bars extend up for increasing CC64 and blue bars extend down for decreasing CC64. The main reading shows the signed position change and interval between two reports, with both positions and the rate below. This interval can include a pause and does not measure a whole pedal release. A tick on the baseline marks a reported or calculated zero. Hover for the observation number, elapsed timestamp, channel and reading. Click to cycle tightly spaced bars.
 
 The display rounds some numbers. Exports retain the calculated numeric precision.
 
