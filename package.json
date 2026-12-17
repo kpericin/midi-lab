@@ -1,0 +1,25 @@
+{
+  "name": "midi-lab",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "npm run build && node --test test.mjs",
+    "build": "tsc && cp index.html style.css dist/",
+    "dev": "npm run build && python3 -m http.server 8000 --bind 127.0.0.1 --directory dist"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kpericin/midi-lab.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/kpericin/midi-lab/issues"
+  },
+  "homepage": "https://github.com/kpericin/midi-lab#readme",
+  "description": "",
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
+  "type": "module"
+}
