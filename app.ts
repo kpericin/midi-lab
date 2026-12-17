@@ -43,7 +43,7 @@ let paused = false,
   pageStart = 0;
 function measurement(id: string) {
   const events: Entry[] = [];
-  const draw = chart(id);
+  const scheduleChart = chart(id, events);
   let min = Infinity,
     max = -Infinity;
   const values = new Set<number>();
@@ -51,6 +51,7 @@ function measurement(id: string) {
   const stats = get("#" + id).querySelectorAll("b");
   function add(e: Entry) {
     events.push(e);
+    scheduleChart();
     const value = rate ? e.velocity! : e.data2;
     if (!rate || value < 0) min = Math.min(min, value);
     if (!rate || value > 0) max = Math.max(max, value);
@@ -58,6 +59,7 @@ function measurement(id: string) {
   }
   function reset() {
     events.length = 0;
+    scheduleChart();
     min = Infinity;
     max = -Infinity;
     values.clear();
@@ -65,9 +67,7 @@ function measurement(id: string) {
     dirty = true;
   }
   get("#" + id + " button").onclick = reset;
-  function render(now: number) {
-    draw(events, now);
-    if (!dirty) return;
+  function render() {
     const e = events.at(-1);
     const fmt = (v?: number) =>
       v === undefined || !Number.isFinite(v)
@@ -223,24 +223,15 @@ for (const ext of ["csv", "json"])
   };
 pause(false);
 function render() {
-  const now = performance.now() - origin;
-  if (dirty) {
-    notes.render(now);
-    get("#total").textContent = String(rows.length);
-    get("#pages").hidden = !paused || filtered.length <= size;
-    if (!paused) table();
-  }
-  position.render(now);
-  speed.render(now);
+  if (!dirty) return;
+  notes.render();
+  position.render();
+  speed.render();
+  get("#total").textContent = String(rows.length);
+  get("#pages").hidden = !paused || filtered.length <= size;
+  if (!paused) table();
   dirty = false;
 }
-
-window.onresize = () => {
-  dirty = true;
-};
-matchMedia("(prefers-color-scheme: dark)").onchange = () => {
-  dirty = true;
-};
 render();
 setInterval(render, 100);
 
@@ -251,72 +242,147 @@ const status = get("#status"),
 let access: MIDIAccess | undefined,
   input: MIDIInput | undefined,
   preferred = "";
-function refresh() {
-  const available = Array.from(access!.inputs.values()).filter(
+let requesting = false;
+let attempt = 0;
+
+function showStatus(message: string, action = "", hint = "") {
+  status.textContent = message;
+  status.classList.toggle("live", message === "Connected");
+  error.textContent = hint;
+  connect.hidden = !action;
+  if (action) connect.lastChild!.textContent = action;
+}
+
+function detach() {
+  attempt++;
+  if (!input) return;
+  input.onmidimessage = null;
+  meter.disconnect(input.id);
+  input = undefined;
+}
+
+async function refresh() {
+  if (!access) return;
+  const available = Array.from(access.inputs.values()).filter(
     (d) => d.state === "connected",
   );
   const next = available.find((d) => d.id === preferred) ?? available[0];
   devices.replaceChildren(
     ...available.map((d) => new Option(d.name || d.id, d.id)),
   );
-  devices.disabled = !next;
-  if (!next) devices.add(new Option("No MIDI inputs"));
-  else devices.value = next.id;
-  if (input === next && input) return;
-  error.textContent = "";
-  if (input) {
-    input.onmidimessage = null;
-    meter.disconnect(input.id);
+  devices.hidden = !next;
+  if (!next) {
+    detach();
+    showStatus(
+      "Waiting for MIDI input",
+      "Rescan",
+      "Connect your piano. MIDI Lab will start listening when it appears.",
+    );
+    return;
   }
+  devices.value = next.id;
+  if (input === next) return;
+  detach();
+  const current = attempt;
   input = next;
-  status.classList.toggle("live", !!next);
-  status.textContent = next ? "Connected" : "No device";
-  connect.hidden = !!next;
-  connect.lastChild!.textContent = "Reconnect";
-  if (next) {
-    if (!preferred) preferred = next.id;
+  if (!preferred) preferred = next.id;
+  showStatus("Opening MIDI input…");
+  try {
+    await next.open();
+    if (current !== attempt) return;
     next.onmidimessage = receive;
-    next.open().catch(() => {
-      if (input !== next) return;
-      next.onmidimessage = null;
-      input = undefined;
-      status.textContent = "Unavailable";
-      status.classList.remove("live");
-      connect.hidden = false;
-      error.textContent = "Could not open this MIDI input. Try reconnecting.";
-    });
+    showStatus("Connected");
+  } catch {
+    if (current !== attempt) return;
+    detach();
+    showStatus(
+      "Input unavailable",
+      "Retry",
+      "Could not open this MIDI input. Check the connection and try again.",
+    );
   }
 }
+
 devices.onchange = () => {
   preferred = devices.value;
   refresh();
 };
+
+function releaseAccess() {
+  if (access) access.onstatechange = null;
+  access = undefined;
+  detach();
+  devices.hidden = true;
+  devices.replaceChildren();
+}
+
+function blocked() {
+  showStatus(
+    "MIDI access blocked",
+    "Retry",
+    "Allow MIDI in this site’s browser permissions, then retry.",
+  );
+}
+
 async function begin() {
-  connect.disabled = true;
-  error.textContent = "";
+  if (requesting) return;
+  releaseAccess();
+  requesting = true;
+  const current = attempt;
+  showStatus("Requesting MIDI access…");
   try {
-    access ??= await navigator.requestMIDIAccess();
+    // Keep the permission request directly in the click handler's call stack.
+    const granted = await navigator.requestMIDIAccess();
+    if (current !== attempt) return;
+    requesting = false;
+    access = granted;
     access.onstatechange = refresh;
     refresh();
-  } catch {
-    status.textContent = "Access unavailable";
-    error.textContent =
-      "Allow MIDI access in your browser’s site settings, then try Connect again.";
+  } catch (reason) {
+    if (current !== attempt) return;
+    if (
+      reason instanceof DOMException &&
+      ["NotAllowedError", "SecurityError"].includes(reason.name)
+    ) {
+      blocked();
+    } else {
+      showStatus(
+        "MIDI unavailable",
+        "Retry",
+        "Could not start MIDI. Check your browser’s MIDI support and device connection.",
+      );
+    }
   } finally {
-    connect.disabled = false;
+    if (current === attempt) requesting = false;
   }
 }
 connect.onclick = begin;
 if (!isSecureContext || !navigator.requestMIDIAccess) {
-  connect.disabled = true;
-  status.textContent = "Unavailable";
-  error.textContent = isSecureContext
-    ? "Web MIDI is unavailable in this browser. Try a browser with Web MIDI support, such as Chrome."
-    : "Open MIDI Lab over HTTPS or localhost to use MIDI.";
-} else
+  showStatus(
+    "Unavailable",
+    "",
+    isSecureContext
+      ? "Web MIDI is unavailable in this browser. Try a browser with Web MIDI support, such as Chrome."
+      : "Open MIDI Lab over HTTPS or localhost to use MIDI.",
+  );
+} else {
   navigator.permissions
     ?.query({ name: "midi" as PermissionName })
-    .then((p) => {
-      if (p.state === "granted" && !access) begin();
+    .then((permission) => {
+      function syncPermission() {
+        if (permission.state === "granted") {
+          if (!access && !requesting) begin();
+        } else {
+          requesting = false;
+          releaseAccess();
+          if (permission.state === "denied") blocked();
+          else showStatus("Disconnected", "Connect MIDI");
+        }
+      }
+      permission.onchange = syncPermission;
+      if (!access && !requesting) syncPermission();
     })
-    .catch(() => {});
+    .catch(() => {
+      // Browsers without MIDI permission queries still support manual connection.
+    });
+}

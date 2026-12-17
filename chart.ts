@@ -2,37 +2,54 @@ import type { Entry } from "./midi.js";
 
 export const get = <T extends HTMLElement = HTMLElement>(s: string) =>
   document.querySelector<T>(s)!;
-const tip = get("#tip");
-export function chart(id: string) {
+export function chartWindow(
+  events: readonly Entry[],
+  count: number,
+  rate: boolean,
+) {
+  const visible = events.slice(-count);
+  const bars = visible.map((e, i) => ({
+    e,
+    number: events.length - visible.length + i + 1,
+    slot: count - visible.length + i,
+    value: rate ? e.velocity! : e.data2,
+  }));
+  const top = rate
+    ? Math.max(...bars.map((b) => Math.abs(b.value)), 0) || 1
+    : 127;
+  return { bars, top, bottom: rate ? -top : 0 };
+}
+
+export function chart(id: string, events: readonly Entry[]) {
+  const tip = get("#tip");
   const box = get("#" + id + " .plot");
   const canvas = document.createElement("canvas");
   const notes = id === "notes",
     rate = id === "speed";
   const windowSize = document.createElement("select");
-  windowSize.ariaLabel = id + " chart window";
-  for (const s of [5, 10, 30]) windowSize.add(new Option(s + " s", String(s)));
-  windowSize.value = "10";
-  box.append(canvas);
-  if (!notes) box.append(windowSize);
+  windowSize.ariaLabel =
+    (notes
+      ? "Note velocity"
+      : rate
+        ? "Calculated pedal velocity"
+        : "Sustain pedal position") + " observation count";
+  for (const n of [50, 100, 250, 500])
+    windowSize.add(new Option("Last " + n, String(n)));
+  box.append(canvas, windowSize);
   const c = canvas.getContext("2d")!;
-  let points: { x: number; y: number; e: Entry }[] = [];
+  let points: { x: number; number: number; e: Entry }[] = [];
   let hover: PointerEvent | undefined,
-    index = 0;
-  let lastWindow = "";
-  let firstEvent: Entry | undefined,
-    inspecting = false;
+    index = 0,
+    step = 0;
   function inspect() {
     if (!hover) return;
-    const px = hover.offsetX,
-      py = hover.offsetY;
-    const near = points.filter(
-      (p) => Math.abs(p.x - px) < (notes ? canvas.clientWidth / 96 : 6),
-    );
-    near.sort((a, b) => Math.abs(a.y - py) - Math.abs(b.y - py));
-    inspecting = !!near.length;
+    const px = hover.offsetX;
+    const near = points
+      .filter((p) => Math.abs(p.x - px) <= Math.max(step / 2, 1))
+      .sort((a, b) => Math.abs(a.x - px) - Math.abs(b.x - px));
     tip.hidden = !near.length;
     if (!near.length) return;
-    const e = near[index % near.length].e;
+    const { e, number } = near[index % near.length];
     const detail = notes
       ? e.note + " (" + e.number + ") · Velocity " + e.data2
       : "CC64 " +
@@ -41,6 +58,9 @@ export function chart(id: string) {
           ? " · " + e.velocity + " CC/s\nΔ " + e.delta + " in " + e.dtMs + " ms"
           : "");
     tip.textContent =
+      "#" +
+      number +
+      " · " +
       e.timeMs.toFixed(3) +
       " ms · Ch " +
       e.channel +
@@ -70,22 +90,27 @@ export function chart(id: string) {
     hover = undefined;
     tip.hidden = true;
   };
-  return (events: Entry[], now: number) => {
+  let pending = false;
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(draw);
+  }
+  windowSize.onchange = schedule;
+  new ResizeObserver(schedule).observe(box);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener(
+    "change",
+    schedule,
+  );
+  window.addEventListener("resize", schedule);
+  schedule();
+  return schedule;
+
+  function draw() {
+    pending = false;
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
       d = devicePixelRatio;
-    if (
-      !notes &&
-      hover &&
-      inspecting &&
-      points.length &&
-      firstEvent === events[0] &&
-      lastWindow === windowSize.value &&
-      canvas.width === Math.round(w * d)
-    )
-      return;
-    lastWindow = windowSize.value;
-    firstEvent = events[0];
     if (
       canvas.width !== Math.round(w * d) ||
       canvas.height !== Math.round(h * d)
@@ -102,17 +127,8 @@ export function chart(id: string) {
     const accent = getComputedStyle(
       box.parentElement!.querySelector("strong")!,
     ).color;
-    const duration = +windowSize.value * 1000;
-    const end = now;
-    const start = end - duration;
-    let i = events.length;
-    if (notes) i = Math.max(0, i - 48);
-    else while (i && events[i - 1].timeMs >= start) i--;
-    let limit = 0;
-    if (rate)
-      for (let j = i; j < events.length; j++)
-        limit = Math.max(limit, Math.abs(events[j].velocity!));
-    const top = rate ? limit || 1 : 127;
+    const count = Number(windowSize.value);
+    const { bars, top, bottom } = chartWindow(events, count, rate);
     const ticks = rate ? [top, 0, -top] : [127, 96, 64, 32, 0];
     const format = (v: number) => String(+v.toPrecision(4));
     const left = Math.max(
@@ -120,8 +136,8 @@ export function chart(id: string) {
       ...ticks.map((v) => c.measureText(format(v)).width + 10),
     );
     const width = w - left - 5,
-      height = h - (notes ? 18 : 40);
-    const y = (v: number) => 9 + (height * (top - v)) / (rate ? top * 2 : 127);
+      height = h - 40;
+    const y = (v: number) => 9 + (height * (top - v)) / (top - bottom);
     function line(x: number, a: number, z: number, b: number, color: string) {
       c.strokeStyle = color;
       c.beginPath();
@@ -137,48 +153,30 @@ export function chart(id: string) {
       line(left, y(v), left + width, y(v), rate && v === 0 ? muted : grid);
     }
     c.setLineDash([]);
-    if (!notes) {
-      c.textAlign = "left";
-      for (let j = 0; j < 4; j++)
-        c.fillText(
-          "−" + ((duration / 1000) * (4 - j)) / 4 + "s",
-          left + (j * width) / 4,
-          h - 4,
-        );
-    }
     points = [];
-    c.fillStyle = accent;
-    const channels = new Map<number, (typeof points)[number]>();
-    const step = width / 48;
-    for (; i < events.length; i++) {
-      const e = events[i];
-      const x =
-        left +
-        (notes
-          ? (48 - events.length + i + 0.5) * step
-          : (width * (e.timeMs - start)) / duration);
-      const a = y(rate ? e.velocity! : e.data2);
-      const point = { x, y: a, e };
-      points.push(point);
-      if (notes) c.fillRect(x - step * 0.39, a, step * 0.78, y(0) - a);
-      else {
-        if (rate) line(x, y(0), x, a, accent);
-        else {
-          const previous = channels.get(e.channel!);
-          channels.set(e.channel!, point);
-          if (
-            previous &&
-            previous.e.deviceId === e.deviceId &&
-            e.dtMs !== null
-          ) {
-            line(previous.x, previous.y, x, previous.y, accent);
-            line(x, previous.y, x, a, accent);
-          }
-        }
-        c.beginPath();
-        c.arc(x, a, 2.6, 0, Math.PI * 2);
-        c.fill();
-      }
+    step = width / count;
+    const baseline = y(0);
+    for (const { e, number, slot, value } of bars) {
+      const x = left + (slot + 0.5) * step;
+      points.push({ x, number, e });
+      c.fillStyle = accent;
+      // A tick centered on the baseline identifies an actual zero reading.
+      if (value === 0)
+        c.fillRect(x - step * 0.39, baseline - 1, step * 0.78, 2);
+      else
+        c.fillRect(x - step * 0.39, baseline, step * 0.78, y(value) - baseline);
+    }
+    if (points.length) {
+      c.textAlign = "left";
+      c.fillStyle = muted;
+      c.fillText(
+        "Events #" +
+          points[0].number +
+          (points.length > 1 ? "–" + events.length : ""),
+        left,
+        h - 4,
+        Math.max(1, width - windowSize.offsetWidth - 8),
+      );
     }
     if (!points.length) {
       c.textAlign = "center";
@@ -186,11 +184,9 @@ export function chart(id: string) {
       c.font = "13px system-ui";
       const message = notes
         ? "Waiting for notes"
-        : events.length
-          ? "No recent data"
-          : rate
-            ? "Waiting for two CC64 readings"
-            : "Waiting for pedal data";
+        : rate
+          ? "Waiting for two CC64 readings"
+          : "Waiting for pedal data";
       const x = left + width / 2;
       const size = c.measureText(message).width + 18;
       c.fillStyle = css.backgroundColor;
@@ -199,5 +195,5 @@ export function chart(id: string) {
       c.fillText(message, x, y(rate ? 0 : 64) + 4);
     }
     inspect();
-  };
+  }
 }

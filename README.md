@@ -1,16 +1,22 @@
 # MIDI Lab
 
-A browser MIDI monitor for pianists. Connect a MIDI input, open the site in a Web MIDI browser such as Chrome over HTTPS or localhost, and choose **Connect**. Allow MIDI access when prompted. If access was blocked, change the site's MIDI permission and reconnect.
+A browser MIDI monitor for pianists. Connect a MIDI input, open the site in a Web MIDI browser such as Chrome over HTTPS or localhost, and choose **Connect MIDI**. Allow MIDI access when prompted. If access was blocked, allow MIDI in the site's permissions and choose **Retry** if needed. MIDI Lab reconnects automatically when the browser reports an existing permission grant.
+
+The input selector appears only after the browser provides at least one connected input. If none are available, MIDI Lab waits for a device. Choose **Rescan** to request a fresh device list.
 
 MIDI Lab listens to one input at a time. It selects the first available input automatically and switches back to the selected device when it returns. Device switches and disconnections break the pedal calculation history. No MIDI output, audio, telemetry, external fonts or persistent storage are used. Reloading or closing the page loses the session. Export first if you need a copy.
 
 ## Measurements
 
-- **Note velocity** shows the last 48 positive-velocity note-ons, one bar per message. The keyboard marks the latest note within A0–C8. Middle C is C4 (60). Note-on with velocity zero appears as note-off in the log with its original bytes.
-- **Sustain pedal position** shows raw CC64 observations. The line steps between readings. The list includes every distinct value since reset.
+- **Note velocity** shows positive-velocity note-ons, one bar per message. The keyboard marks the latest note within A0–C8. Middle C is C4 (60). Note-on with velocity zero appears as note-off in the log with its original bytes.
+- **Sustain pedal position** shows raw CC64 observations. The list includes every distinct value since reset.
 - **Calculated pedal velocity** uses the position difference divided by elapsed seconds between consecutive CC64 messages on the same input and channel. It uses MIDI event timestamps. A first observation or nonpositive interval produces no rate. Repeated positions over positive intervals produce zero. A missing rate leaves the last calculation displayed. Silence produces no measurements. Positive and negative extrema exclude zero. Hardware resolution and reporting frequency affect the result.
 
-Pedal charts show a rolling 5, 10 or 30 seconds. Hover over a point to hold the view for inspection. Click to cycle nearby observations. Chart windows do not affect statistics. The display rounds some numbers. Exports retain the calculated numeric precision.
+Each chart numbers its own observations from 1. Choose the last 50 (default), 100, 250 or 500 observations independently. Bars are equally spaced with the newest on the right, even for simultaneous events or long gaps. A chart stays still until its next observation. Changing the count only changes the view. Session statistics, logged events and exports are unaffected.
+
+Note velocity and position use a fixed 0–127 scale. Calculated velocity uses a symmetric scale based on the largest absolute rate in view. Positive bars extend up and negative bars extend down. A tick on the baseline marks a reported or calculated zero. Hover for the observation number, elapsed timestamp, channel and reading. Click to cycle tightly spaced bars.
+
+The display rounds some numbers. Exports retain the calculated numeric precision.
 
 Each **Reset** clears only its panel's readings, chart and statistics. Velocity reset also forgets the previous CC64 on every channel, so the next observation establishes a baseline. The log retains earlier calculations. **Reset all** clears all panels and the log and restarts elapsed time without disconnecting.
 

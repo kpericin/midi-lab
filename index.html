@@ -15,10 +15,8 @@
         A simple MIDI monitor for pianists.
       </div>
       <span role="status" id="status">Disconnected</span>
-      <select id="devices" aria-label="MIDI input" disabled>
-        <option>Select MIDI input</option>
-      </select>
-      <button id="connect" data-icon="plug">Connect</button
+      <select id="devices" aria-label="MIDI input" hidden></select>
+      <button id="connect" data-icon="plug">Connect MIDI</button
       ><button id="all" data-icon="reset">Reset all</button>
     </header>
     <p id="error" role="alert"></p>

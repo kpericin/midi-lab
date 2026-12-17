@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parse, Meter, csv, json } from "./dist/midi.js";
+import { chartWindow } from "./dist/chart.js";
 
 test("note messages retain release velocity and original bytes", () => {
   const on = parse([0x92, 60, 95]);
@@ -66,4 +67,60 @@ test("JSON preserves channel, order, bytes and nulls", () => {
   const { cc } = setup();
   const rows = [cc(1, 55), cc(1, 66), cc(2, 65)];
   assert.deepEqual(JSON.parse(json(rows)), rows);
+});
+
+test("simultaneous notes and long gaps occupy equal consecutive slots", () => {
+  const meter = new Meter();
+  const notes = [0, 0, 123456.75].map((time, i) =>
+    meter.receive("a", "Keys", time, [144, 60 + i, 90 + i]),
+  );
+  const { bars, top, bottom } = chartWindow(notes, 50, false);
+  assert.deepEqual([bottom, top], [0, 127]);
+  assert.deepEqual(
+    bars.map((b) => [b.number, b.slot, b.value, b.e.timeMs]),
+    [
+      [1, 47, 90, 0],
+      [2, 48, 91, 0],
+      [3, 49, 92, 123456.75],
+    ],
+  );
+});
+
+test("observation counts change only the visible slice, preserving raw CC64 zeros and indices", () => {
+  const { cc } = setup();
+  const events = Array.from({ length: 501 }, (_, i) =>
+    cc(i * 3.125, i % 2 ? 127 : 0),
+  );
+  const before = json(events);
+  for (const count of [50, 100, 250, 500]) {
+    const { bars, top, bottom } = chartWindow(events, count, false);
+    assert.deepEqual([bottom, top], [0, 127]);
+    assert.equal(bars.length, count);
+    assert.equal(bars[0].number, 502 - count);
+    assert.equal(bars.at(-1).value, 0);
+    assert.equal(bars.at(-1).number, 501);
+  }
+  assert.equal(json(events), before);
+});
+
+test("rate bars use only valid calculations and scale symmetrically to visible values", () => {
+  const { cc } = setup();
+  const events = [
+    cc(0, 0),
+    cc(1, 127),
+    cc(1, 100),
+    cc(11, 95),
+    cc(21, 95),
+    cc(41, 97),
+  ];
+  const rates = events.filter((e) => e.velocity !== null);
+  const full = chartWindow(rates, 50, true);
+  assert.deepEqual(
+    full.bars.map((b) => b.value),
+    [127000, -500, 0, 100],
+  );
+  assert.deepEqual([full.bottom, full.top], [-127000, 127000]);
+  const recent = chartWindow(rates, 3, true);
+  assert.deepEqual([recent.bottom, recent.top], [-500, 500]);
+  assert.deepEqual(chartWindow([], 50, true).bars, []);
 });
